@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff">
-<meta name="data-app-snapshot-sha256" content="ce53aa1c42e488334443a10ac46f2dfbe76db3dad4fbdd67a127c1ba50315282">
+<meta name="data-app-snapshot-sha256" content="cda3887a7b3dfcac0dc506ac008090c7b9966fe3a21357c078d3a44c33747d57">
 <meta name="data-app-chart-delivery" content="bundled">
 <meta name="data-app-runtime-sha256" content="916b94ce943116be361cec379e4d341661a4f1f18fee2be142cab27bacd2fa02">
 <meta name="data-app-bootstrap" content="deferred-content-v1">
 <meta name="data-app-build-layout" content="separate-data-v1">
-<meta name="data-app-local-snapshot" content="snapshot.ce53aa1c42e488334443a10ac46f2dfbe76db3dad4fbdd67a127c1ba50315282.json">
+<meta name="data-app-local-snapshot" content="snapshot.cda3887a7b3dfcac0dc506ac008090c7b9966fe3a21357c078d3a44c33747d57.json">
 <meta name="data-app-local-thread" content="01a2162c-992d-7503-a6e2-631b3f44643c">
 <title>视频项目交付看板</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTIuMDMxMjUgOUMyLjAzMTI1IDcuODk1NDMgMi45MjY2OCA3IDQuMDMxMjUgN0g4LjY1NDNWMjEuOTAwNEg0LjAzMTI1QzIuOTI2NjggMjEuOTAwNCAyLjAzMTI1IDIxLjAwNSAyLjAzMTI1IDE5LjkwMDRWOVoiIGZpbGw9IiMwMjg1RkYiLz4KPHBhdGggZD0iTTguNjU0MyA0LjA5OTYxQzguNjU0MyAyLjk5NTA0IDkuNTQ5NzMgMi4wOTk2MSAxMC42NTQzIDIuMDk5NjFIMTMuMjc3M0MxNC4zODE5IDIuMDk5NjEgMTUuMjc3MyAyLjk5NTA0IDE1LjI3NzMgNC4wOTk2MVYyMS45MDA0SDguNjU0M1Y0LjA5OTYxWiIgZmlsbD0iIzAyODVGRiIgZmlsbC1vcGFjaXR5PSIwLjciLz4KPHBhdGggZD0iTTE1LjI3NzMgMTEuMDk5NkgxOS45MDA0QzIxLjAwNSAxMS4wOTk2IDIxLjkwMDQgMTEuOTk1IDIxLjkwMDQgMTMuMDk5NlYxOS45MDA0QzIxLjkwMDQgMjEuMDA1IDIxLjAwNSAyMS45MDA0IDE5LjkwMDQgMjEuOTAwNEgxNS4yNzczVjExLjA5OTZaIiBmaWxsPSIjMDI4NUZGIiBmaWxsLW9wYWNpdHk9IjAuNCIvPgo8L3N2Zz4K">
@@ -601,9 +601,12 @@ function DeliveryDiversity({ refreshPeriod, formatTime, localSelection }) {
     snapshot && group && jsxRuntime.jsxs(jsxRuntime.Fragment, { children: [
       jsxRuntime.jsxs('p', { className: "delivery-diversity-meta", children: [
         localSelection
-          ? jsxRuntime.jsxs(jsxRuntime.Fragment, { children: ["已交付与本地 " , localSelection.batchLabel, " 新增 · "   , numbers$1.format(group.population), " 个项目 ·"  ]})
+          ? jsxRuntime.jsxs(jsxRuntime.Fragment, { children: ["已交付与 " , localSelection.batchLabel, " 新增 · "   , numbers$1.format(group.population), " 个项目 ·"  ]})
           : jsxRuntime.jsxs(jsxRuntime.Fragment, { children: ["截至甲方 " , snapshot.throughBatch, " 批次 · "   , numbers$1.format(group.population), " 个已交付项目 ·"  ]}), "核对时间 "
          , jsxRuntime.jsx('time', { dateTime: snapshot.checkedAt, children: formatTime.format(new Date(snapshot.checkedAt))}), "（北京时间）"
+      ]})
+      , localSelection?.downloading > 0 && jsxRuntime.jsxs('p', { className: "delivery-diversity-note", 'data-reviewed-rows': true, children: [
+        localSelection.batchLabel, " 全批有 "  , numbers$1.format(localSelection.downloading), " 个正在下载，计入项目总数。缺少逐项资料的项目显示为缺项。"
       ]})
       , jsxRuntime.jsx('div', { className: "delivery-diversity-grid", children: 
         group.dimensions.map(dimension => jsxRuntime.jsx(DimensionCard, {
@@ -628,6 +631,7 @@ const checkTime = new Intl.DateTimeFormat("zh-CN", {
 const refreshPeriod = 60 * 1000;
 const localBatch = "1128";
 const localBatchLabel = "11.28";
+const localWaveLabels = ["第一波", "第二波", "第三波"];
 const cumulativeQueryId = "confirmed_delivery";
 const combinedQueryId = "combined_delivery";
 const batchQueryId = "batch_delivery";
@@ -697,6 +701,14 @@ function readLocalSnapshot(reading) {
   const added = readMetric(reading.added, "count", "checkedAt", deliveredStacks);
   if (baseline?.counts.length !== deliveredStacks.length || added?.counts.length !== deliveredStacks.length) return null;
 
+  const { waves, downloading } = reading;
+  if (waves !== undefined || downloading !== undefined) {
+    if (!Array.isArray(waves) || waves.length !== localWaveLabels.length ||
+        !waves.every((wave, index) => wave?.label === localWaveLabels[index] && isCount(wave.count)) ||
+        waves.reduce((sum, wave) => sum + wave.count, 0) !== added.total ||
+        !isCount(downloading) || downloading > added.total) return null;
+  }
+
   const diversity = readDiversity(reading.diversity);
   const combined = readMetric({
     cumulative: baseline.total + added.total,
@@ -707,7 +719,8 @@ function readLocalSnapshot(reading) {
       !combined.counts.every(({ field, count }) => diversity.groups.some(group => group.id === field && group.population === count))) {
     return null;
   }
-  return { baseline, added, combined, diversity, throughBatch, batchLabel: localBatchLabel };
+  return { baseline, added, combined, diversity, throughBatch, batchLabel: localBatchLabel,
+    waves: waves ?? [], downloading: downloading ?? 0 };
 }
 
 function matchesConfirmed(snapshot, confirmed, batches) {
@@ -783,6 +796,13 @@ function DashboardContent() {
   const localSelection = includeLocal ? localScope : null;
   const metric = localSelection?.combined ?? confirmed;
   const metricId = localSelection ? "combined-cumulative" : "confirmed-cumulative";
+  const source = localSelection ? {
+    ...metric.source,
+    delivered: confirmed.total,
+    localAdded: localSelection.added.total,
+    downloading: localSelection.downloading,
+    ...Object.fromEntries(localSelection.waves.map(({ label, count }) => [label, count])),
+  } : metric?.source;
 
   react.useEffect(() => {
     if (!localScope) setIncludeLocal(false);
@@ -790,7 +810,7 @@ function DashboardContent() {
 
   return jsxRuntime.jsxs('section', { className: "delivery", 'aria-label': "交付进度", children: [
     jsxRuntime.jsxs('div', { className: "delivery-scope", children: [
-      jsxRuntime.jsx(dataApp.Switch, { label: `计入本地 ${localBatchLabel} 新增`, checked: Boolean(localSelection),
+      jsxRuntime.jsx(dataApp.Switch, { label: `计入 ${localBatchLabel} 新增`, checked: Boolean(localSelection),
         disabled: !localScope, onChange: setIncludeLocal,} )
       , !localScope && jsxRuntime.jsx('p', { className: "delivery-scope-note", role: "status", children: 
         localSnapshot === undefined ? "正在读取本地批次统计" : localSnapshot ? "本地批次统计待同步" : "本地批次统计暂不可用"
@@ -802,9 +822,13 @@ function DashboardContent() {
           title: localSelection ? "累计项目" : "累计交付",
           value: jsxRuntime.jsxs(jsxRuntime.Fragment, { children: [jsxRuntime.jsx('span', { children: metric ? numbers.format(metric.total) : "—"})
             , jsxRuntime.jsx(UpdatedAt, { timestamp: metric?.updatedAt,} )]}),
-          sourceRows: metric ? [localSelection ? { ...metric.source, delivered: confirmed.total, localAdded: localSelection.added.total } : metric.source] : [], children: [
+          sourceRows: source ? [source] : [], children: [
           localSelection && jsxRuntime.jsxs('p', { className: "delivery-scope-note", 'data-reviewed-rows': true, children: ["已交付 "
-             , numbers.format(confirmed.total), " 个 ＋ 本地 "    , localSelection.batchLabel, " 新增（待确认交付）" , numbers.format(localSelection.added.total), " 个"
+             , numbers.format(confirmed.total), " 个 · "   , localSelection.batchLabel, " 新增 "  , numbers.format(localSelection.added.total), " 个待确认交付"
+          ]})
+          , localSelection?.waves.length > 0 && jsxRuntime.jsxs('p', { className: "delivery-scope-note", 'data-reviewed-rows': true, children: [
+            localSelection.waves.map(({ label, count }) => `${label} ${numbers.format(count)} 个`).join(" · ")
+            , localSelection.downloading > 0 && ` · 正在下载 ${numbers.format(localSelection.downloading)} 个`
           ]})
           , jsxRuntime.jsx(StackCounts, { counts: metric?.counts,} )
         ]}, metricId)
