@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff">
-<meta name="data-app-snapshot-sha256" content="cda3887a7b3dfcac0dc506ac008090c7b9966fe3a21357c078d3a44c33747d57">
+<meta name="data-app-snapshot-sha256" content="d0f899f866c4b44224beb37c4a1580131e8aaf87dbeb1304687b51f195a4c5b9">
 <meta name="data-app-chart-delivery" content="bundled">
 <meta name="data-app-runtime-sha256" content="916b94ce943116be361cec379e4d341661a4f1f18fee2be142cab27bacd2fa02">
 <meta name="data-app-bootstrap" content="deferred-content-v1">
 <meta name="data-app-build-layout" content="separate-data-v1">
-<meta name="data-app-local-snapshot" content="snapshot.cda3887a7b3dfcac0dc506ac008090c7b9966fe3a21357c078d3a44c33747d57.json">
+<meta name="data-app-local-snapshot" content="snapshot.d0f899f866c4b44224beb37c4a1580131e8aaf87dbeb1304687b51f195a4c5b9.json">
 <meta name="data-app-local-thread" content="01a2162c-992d-7503-a6e2-631b3f44643c">
 <title>视频项目交付看板</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTIuMDMxMjUgOUMyLjAzMTI1IDcuODk1NDMgMi45MjY2OCA3IDQuMDMxMjUgN0g4LjY1NDNWMjEuOTAwNEg0LjAzMTI1QzIuOTI2NjggMjEuOTAwNCAyLjAzMTI1IDIxLjAwNSAyLjAzMTI1IDE5LjkwMDRWOVoiIGZpbGw9IiMwMjg1RkYiLz4KPHBhdGggZD0iTTguNjU0MyA0LjA5OTYxQzguNjU0MyAyLjk5NTA0IDkuNTQ5NzMgMi4wOTk2MSAxMC42NTQzIDIuMDk5NjFIMTMuMjc3M0MxNC4zODE5IDIuMDk5NjEgMTUuMjc3MyAyLjk5NTA0IDE1LjI3NzMgNC4wOTk2MVYyMS45MDA0SDguNjU0M1Y0LjA5OTYxWiIgZmlsbD0iIzAyODVGRiIgZmlsbC1vcGFjaXR5PSIwLjciLz4KPHBhdGggZD0iTTE1LjI3NzMgMTEuMDk5NkgxOS45MDA0QzIxLjAwNSAxMS4wOTk2IDIxLjkwMDQgMTEuOTk1IDIxLjkwMDQgMTMuMDk5NlYxOS45MDA0QzIxLjkwMDQgMjEuMDA1IDIxLjAwNSAyMS45MDA0IDE5LjkwMDQgMjEuOTAwNEgxNS4yNzczVjExLjA5OTZaIiBmaWxsPSIjMDI4NUZGIiBmaWxsLW9wYWNpdHk9IjAuNCIvPgo8L3N2Zz4K">
@@ -673,22 +673,37 @@ function readMetric(reading, totalField, timestampField, stacks) {
   };
 }
 
+function isBatchDate(date) {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const timestamp = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(timestamp.getTime()) && timestamp.toISOString().slice(0, 10) === date;
+}
+
+function shortBatchDate(date) {
+  return date.slice(5).replace("-", "");
+}
+
 function readDeliveryBatches(rows, cumulative) {
   if (!Array.isArray(rows) || !rows.length || !isCount(cumulative)) return null;
-  const dates = new Set();
+  let hasUndatedBatch = false;
   const batches = [];
   for (const row of rows) {
-    const { date, label, count } = row ?? {};
-    if (typeof label !== "string" || !label.trim() || !isCount(count) || dates.has(date)) return null;
-    if (date !== null) {
-      if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-      const timestamp = new Date(`${date}T00:00:00Z`);
-      if (!Number.isFinite(timestamp.getTime()) || timestamp.toISOString().slice(0, 10) !== date ||
-          label !== date.slice(5).replace("-", "")) return null;
+    const { date, startDate, label, count } = row ?? {};
+    if (typeof label !== "string" || !label.trim() || !isCount(count)) return null;
+    if (date === null) {
+      if (hasUndatedBatch || startDate !== undefined) return null;
+      hasUndatedBatch = true;
+    } else {
+      if (!isBatchDate(date)) return null;
+      if (startDate !== undefined && (!isBatchDate(startDate) || startDate >= date)) return null;
+      const expectedLabel = startDate === undefined ? shortBatchDate(date) :
+        `${shortBatchDate(startDate)}–${shortBatchDate(date)}`;
+      if (label !== expectedLabel) return null;
     }
-    dates.add(date);
-    batches.push({ date, label, count });
+    batches.push({ date, label, count, ...(startDate !== undefined ? { startDate } : {}) });
   }
+  const dated = batches.filter(({ date }) => date !== null).sort((left, right) => left.date.localeCompare(right.date));
+  if (dated.some(({ date, startDate }, index) => index > 0 && (startDate ?? date) <= dated[index - 1].date)) return null;
   return batches.reduce((sum, { count }) => sum + count, 0) === cumulative ? batches : null;
 }
 
@@ -725,7 +740,7 @@ function readLocalSnapshot(reading) {
 
 function matchesConfirmed(snapshot, confirmed, batches) {
   const latestBatch = batches?.map(({ date }) => date).filter(Boolean).sort().at(-1);
-  return latestBatch?.slice(5).replace("-", "") === snapshot.throughBatch &&
+  return latestBatch && shortBatchDate(latestBatch) === snapshot.throughBatch &&
     confirmed?.total === snapshot.baseline.total &&
     snapshot.baseline.counts.every(({ field, count }) => confirmed.source[field] === count);
 }
@@ -792,7 +807,9 @@ function DashboardContent() {
   const confirmed = published?.confirmed ??
     readMetric(queries[cumulativeQueryId]?.rows?.[0], "cumulative", "checkedAt", deliveredStacks);
   const batches = published?.batches ?? readDeliveryBatches(queries[batchQueryId]?.rows, confirmed?.total);
-  const localScope = localSnapshot && matchesConfirmed(localSnapshot, confirmed, batches) ? localSnapshot : null;
+  const localBatchDelivered = batches?.some(({ date, startDate }) =>
+    date === "2026-11-29" && startDate === "2026-11-27");
+  const localScope = !localBatchDelivered && localSnapshot && matchesConfirmed(localSnapshot, confirmed, batches) ? localSnapshot : null;
   const localSelection = includeLocal ? localScope : null;
   const metric = localSelection?.combined ?? confirmed;
   const metricId = localSelection ? "combined-cumulative" : "confirmed-cumulative";
@@ -809,7 +826,7 @@ function DashboardContent() {
   }, [localScope]);
 
   return jsxRuntime.jsxs('section', { className: "delivery", 'aria-label': "交付进度", children: [
-    jsxRuntime.jsxs('div', { className: "delivery-scope", children: [
+    !localBatchDelivered && jsxRuntime.jsxs('div', { className: "delivery-scope", children: [
       jsxRuntime.jsx(dataApp.Switch, { label: `计入 ${localBatchLabel} 新增`, checked: Boolean(localSelection),
         disabled: !localScope, onChange: setIncludeLocal,} )
       , !localScope && jsxRuntime.jsx('p', { className: "delivery-scope-note", role: "status", children: 
