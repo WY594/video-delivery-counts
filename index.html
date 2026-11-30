@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff">
-<meta name="data-app-snapshot-sha256" content="d0f899f866c4b44224beb37c4a1580131e8aaf87dbeb1304687b51f195a4c5b9">
+<meta name="data-app-snapshot-sha256" content="58d83009fa8e2f1df515e74e8e64559602b2262c7d6e759fc7eba7e50b882a24">
 <meta name="data-app-chart-delivery" content="bundled">
 <meta name="data-app-runtime-sha256" content="916b94ce943116be361cec379e4d341661a4f1f18fee2be142cab27bacd2fa02">
 <meta name="data-app-bootstrap" content="deferred-content-v1">
 <meta name="data-app-build-layout" content="separate-data-v1">
-<meta name="data-app-local-snapshot" content="snapshot.d0f899f866c4b44224beb37c4a1580131e8aaf87dbeb1304687b51f195a4c5b9.json">
+<meta name="data-app-local-snapshot" content="snapshot.58d83009fa8e2f1df515e74e8e64559602b2262c7d6e759fc7eba7e50b882a24.json">
 <meta name="data-app-local-thread" content="01a2162c-992d-7503-a6e2-631b3f44643c">
 <title>视频项目交付看板</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTIuMDMxMjUgOUMyLjAzMTI1IDcuODk1NDMgMi45MjY2OCA3IDQuMDMxMjUgN0g4LjY1NDNWMjEuOTAwNEg0LjAzMTI1QzIuOTI2NjggMjEuOTAwNCAyLjAzMTI1IDIxLjAwNSAyLjAzMTI1IDE5LjkwMDRWOVoiIGZpbGw9IiMwMjg1RkYiLz4KPHBhdGggZD0iTTguNjU0MyA0LjA5OTYxQzguNjU0MyAyLjk5NTA0IDkuNTQ5NzMgMi4wOTk2MSAxMC42NTQzIDIuMDk5NjFIMTMuMjc3M0MxNC4zODE5IDIuMDk5NjEgMTUuMjc3MyAyLjk5NTA0IDE1LjI3NzMgNC4wOTk2MVYyMS45MDA0SDguNjU0M1Y0LjA5OTYxWiIgZmlsbD0iIzAyODVGRiIgZmlsbC1vcGFjaXR5PSIwLjciLz4KPHBhdGggZD0iTTE1LjI3NzMgMTEuMDk5NkgxOS45MDA0QzIxLjAwNSAxMS4wOTk2IDIxLjkwMDQgMTEuOTk1IDIxLjkwMDQgMTMuMDk5NlYxOS45MDA0QzIxLjkwMDQgMjEuMDA1IDIxLjAwNSAyMS45MDA0IDE5LjkwMDQgMjEuOTAwNEgxNS4yNzczVjExLjA5OTZaIiBmaWxsPSIjMDI4NUZGIiBmaWxsLW9wYWNpdHk9IjAuNCIvPgo8L3N2Zz4K">
@@ -406,7 +406,8 @@ const confirmedQueryId = "delivery_diversity";
 const combinedQueryId$1 = "combined_diversity";
 const groupIds = new Set(["all", "remotion", "threejs", "blender", "cad"]);
 const numbers$1 = new Intl.NumberFormat("zh-CN");
-const untaggedLabel = "未标注";
+const otherLabel = "其他";
+const missingLabels = new Set([otherLabel, "未标注", "未测得", "未能对照"]);
 const initiallyVisible = 10;
 
 /** @typedef {{label: string, count: number}} CountRow */
@@ -432,26 +433,28 @@ function isDimension(dimension, population) {
   const labels = new Set();
   const multilabel = dimension.mode === "multilabel";
   let total = 0;
-  let untagged = null;
+  let missing = null;
   for (const row of dimension.rows) {
     if (!row || !isLabel(row.label) || !isCount$1(row.count) || labels.has(row.label)) return false;
     labels.add(row.label);
-    if (multilabel && row.label === untaggedLabel) {
-      untagged = row.count;
+    if (missingLabels.has(row.label)) {
+      if (missing !== null) return false;
+      missing = row.count;
       continue;
     }
     if (multilabel && row.count > dimension.observed) return false;
     total += row.count;
   }
   if (dimension.id === "camera" && !isCameraFamilies(dimension)) return false;
+  if ((missing ?? 0) !== population - dimension.observed) return false;
   return multilabel
-    ? untagged === population - dimension.observed && (dimension.listedOnly === true || total >= dimension.observed)
-    : total === population;
+    ? missing !== null && (dimension.listedOnly === true || total >= dimension.observed)
+    : total === dimension.observed;
 }
 
 function isCameraFamilies({ families, rows }) {
   if (!Array.isArray(families) || families.length !== 5) return false;
-  const counts = new Map(rows.filter(row => row.label !== untaggedLabel).map(row => [row.label, row.count]));
+  const counts = new Map(rows.filter(row => !missingLabels.has(row.label)).map(row => [row.label, row.count]));
   const ids = new Set();
   for (const family of families) {
     if (!isLabel(family?.id) || !isLabel(family.label) || ids.has(family.id) ||
@@ -476,7 +479,7 @@ function readDiversity(reading) {
   for (const group of reading.groups) {
     if (!groupIds.has(group?.id) || groups.has(group.id) || !isLabel(group.label)
         || !isCount$1(group.population) || group.population > reading.population
-        || !Array.isArray(group.dimensions) || !group.dimensions.length
+        || !Array.isArray(group.dimensions)
         || !group.dimensions.every(dimension => isDimension(dimension, group.population))
         || new Set(group.dimensions.map(dimension => dimension.id)).size !== group.dimensions.length) {
       throw new Error("Invalid diversity group");
@@ -502,15 +505,16 @@ function CountBars({ rows, population, label }) {
 
 /** @param {{dimension: Dimension, population: number, queryId: string}} props */
 function DimensionCard({ dimension, population, queryId }) {
-  const { id, label, observed, rows, families, summary, note, mode } = dimension;
+  const { id, label, observed, families, summary, note, mode } = dimension;
+  const rows = dimension.rows.map(row => missingLabels.has(row.label) ? { ...row, label: otherLabel } : row);
   const [expanded, setExpanded] = react.useState(false);
   const multilabel = mode === "multilabel";
   const visibleRows = rows.slice(0, initiallyVisible);
   let remainingRows = rows.slice(initiallyVisible);
-  const untaggedRow = remainingRows.find(row => row.label === untaggedLabel || row.label === "未测得");
-  if (untaggedRow) {
-    visibleRows.push(untaggedRow);
-    remainingRows = remainingRows.filter(row => row !== untaggedRow);
+  const otherRow = remainingRows.find(row => row.label === otherLabel);
+  if (otherRow) {
+    visibleRows.push(otherRow);
+    remainingRows = remainingRows.filter(row => row !== otherRow);
   }
 
   return jsxRuntime.jsx(dataApp.DataComponent, { id: `delivery-diversity-${id}`, queryId: queryId,
@@ -542,10 +546,14 @@ function DimensionCard({ dimension, population, queryId }) {
           ]})
         ]})
       , families && observed < population &&
-        jsxRuntime.jsxs('p', { className: "delivery-diversity-note", children: ["未标注 " , numbers$1.format(population - observed), " 个" ]})
-      , isLabel(note) && jsxRuntime.jsx('p', { className: "delivery-diversity-note", children: note})
+        jsxRuntime.jsxs('p', { className: "delivery-diversity-note", children: [otherLabel, " " , numbers$1.format(population - observed), " 个" ]})
+      , isLabel(note) && id !== "camera" && jsxRuntime.jsx('p', { className: "delivery-diversity-note", children: note})
     ]})
   });
+}
+
+function hasCoverage(dimension, population) {
+  return population > 0 && dimension.observed >= Math.ceil(population / 2);
 }
 
 function DeliveryDiversity({ refreshPeriod, formatTime, localSelection }) {
@@ -591,9 +599,13 @@ function DeliveryDiversity({ refreshPeriod, formatTime, localSelection }) {
   const snapshot = localSelection?.diversity ?? state.snapshot;
   const status = localSelection ? "" : state.status;
   const groups = snapshot?.groups ?? [];
-  const group = groups.find(({ id }) => id === groupId) ?? groups.find(({ id }) => id === "all");
+  const overall = groups.find(({ id }) => id === "all");
+  const group = groups.find(({ id }) => id === groupId) ?? overall;
+  const eligibleIds = new Set(overall?.dimensions.filter(dimension => hasCoverage(dimension, overall.population)).map(({ id }) => id));
+  const dimensions = group?.dimensions.filter(dimension =>
+    eligibleIds.has(dimension.id) && hasCoverage(dimension, group.population)) ?? [];
   const filters = group && jsxRuntime.jsx(dataApp.NativeSelect, { label: "分布技术栈", value: group.id,
-    choices: groups.map(({ id }) => id), allLabel: groups.find(({ id }) => id === "all")?.label,
+    choices: groups.map(({ id }) => id), allLabel: overall?.label,
     formatChoice: id => groups.find(item => item.id === id)?.label,
     onChange: setGroupId, showLabel: true,} );
 
@@ -606,12 +618,12 @@ function DeliveryDiversity({ refreshPeriod, formatTime, localSelection }) {
          , jsxRuntime.jsx('time', { dateTime: snapshot.checkedAt, children: formatTime.format(new Date(snapshot.checkedAt))}), "（北京时间）"
       ]})
       , localSelection?.downloading > 0 && jsxRuntime.jsxs('p', { className: "delivery-diversity-note", 'data-reviewed-rows': true, children: [
-        localSelection.batchLabel, " 全批有 "  , numbers$1.format(localSelection.downloading), " 个正在下载，计入项目总数。缺少逐项资料的项目显示为缺项。"
+        localSelection.batchLabel, " 批次有 "  , numbers$1.format(localSelection.downloading), " 个正在下载，计入项目总数。"
       ]})
-      , jsxRuntime.jsx('div', { className: "delivery-diversity-grid", children: 
-        group.dimensions.map(dimension => jsxRuntime.jsx(DimensionCard, {
+      , dimensions.length ? jsxRuntime.jsx('div', { className: "delivery-diversity-grid", children: 
+        dimensions.map(dimension => jsxRuntime.jsx(DimensionCard, {
           dimension: dimension, population: group.population, queryId: localSelection ? combinedQueryId$1 : confirmedQueryId,}, `${group.id}-${dimension.id}` ))
-      })
+      }) : jsxRuntime.jsx('p', { className: "delivery-diversity-note", children: "当前范围暂无可展示的分布。"})
     ]})
     , status && jsxRuntime.jsx('p', { className: "delivery-diversity-note", role: "status", children: status})
   ]});
