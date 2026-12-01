@@ -407,7 +407,8 @@ const combinedQueryId$1 = "combined_diversity";
 const groupIds = new Set(["all", "remotion", "threejs", "blender", "cad"]);
 const numbers$1 = new Intl.NumberFormat("zh-CN");
 const otherLabel = "其他";
-const missingLabels = new Set([otherLabel, "未标注", "未测得", "未能对照"]);
+const unavailableMediaLabel = "成片参数无法核验";
+const missingLabels = new Set([otherLabel, unavailableMediaLabel, "未标注", "未测得", "未能对照"]);
 const languageCatchall = "其他语种或组合";
 const axesWithoutOther = new Set(["topic", "camera", "language"]);
 const hiddenAxes = new Set(["aspect-spec", "audio"]);
@@ -521,14 +522,14 @@ function DimensionCard({ dimension, population, queryId }) {
   const tableLabel = categoryLabel ? `全部${categoryLabel}` : null;
   const rows = axesWithoutOther.has(id) || isLanguage
     ? dimension.rows.filter(row => !missingLabels.has(row.label) && (!isLanguage || row.label !== languageCatchall))
-    : dimension.rows.map(row => missingLabels.has(row.label) ? { ...row, label: otherLabel } : row);
+    : dimension.rows.map(row => missingLabels.has(row.label) && row.label !== unavailableMediaLabel ? { ...row, label: otherLabel } : row);
   const [expanded, setExpanded] = react.useState(false);
   const visibleRows = rows.slice(0, initiallyVisible);
   let remainingRows = rows.slice(initiallyVisible);
-  const otherRow = remainingRows.find(row => row.label === otherLabel);
-  if (otherRow) {
-    visibleRows.push(otherRow);
-    remainingRows = remainingRows.filter(row => row !== otherRow);
+  const missingRow = remainingRows.find(row => missingLabels.has(row.label));
+  if (missingRow) {
+    visibleRows.push(missingRow);
+    remainingRows = remainingRows.filter(row => row !== missingRow);
   }
 
   return jsxRuntime.jsx(dataApp.DataComponent, { id: `delivery-diversity-${id}`, queryId: queryId,
