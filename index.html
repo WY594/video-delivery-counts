@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff">
-<meta name="data-app-snapshot-sha256" content="fa1c8c711d353ab77a6c4a3db31e83f051d22d4cbe96cd1f01e525674fbd5c27">
+<meta name="data-app-snapshot-sha256" content="4e99508be196fa459645a2eebe2f489003a35686ce836226c54b2a53754ce317">
 <meta name="data-app-chart-delivery" content="bundled">
 <meta name="data-app-runtime-sha256" content="916b94ce943116be361cec379e4d341661a4f1f18fee2be142cab27bacd2fa02">
 <meta name="data-app-bootstrap" content="deferred-content-v1">
 <meta name="data-app-build-layout" content="separate-data-v1">
-<meta name="data-app-local-snapshot" content="snapshot.fa1c8c711d353ab77a6c4a3db31e83f051d22d4cbe96cd1f01e525674fbd5c27.json">
+<meta name="data-app-local-snapshot" content="snapshot.4e99508be196fa459645a2eebe2f489003a35686ce836226c54b2a53754ce317.json">
 <meta name="data-app-local-thread" content="01a2162c-992d-7503-a6e2-631b3f44643c">
 <title>视频项目交付看板</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTIuMDMxMjUgOUMyLjAzMTI1IDcuODk1NDMgMi45MjY2OCA3IDQuMDMxMjUgN0g4LjY1NDNWMjEuOTAwNEg0LjAzMTI1QzIuOTI2NjggMjEuOTAwNCAyLjAzMTI1IDIxLjAwNSAyLjAzMTI1IDE5LjkwMDRWOVoiIGZpbGw9IiMwMjg1RkYiLz4KPHBhdGggZD0iTTguNjU0MyA0LjA5OTYxQzguNjU0MyAyLjk5NTA0IDkuNTQ5NzMgMi4wOTk2MSAxMC42NTQzIDIuMDk5NjFIMTMuMjc3M0MxNC4zODE5IDIuMDk5NjEgMTUuMjc3MyAyLjk5NTA0IDE1LjI3NzMgNC4wOTk2MVYyMS45MDA0SDguNjU0M1Y0LjA5OTYxWiIgZmlsbD0iIzAyODVGRiIgZmlsbC1vcGFjaXR5PSIwLjciLz4KPHBhdGggZD0iTTE1LjI3NzMgMTEuMDk5NkgxOS45MDA0QzIxLjAwNSAxMS4wOTk2IDIxLjkwMDQgMTEuOTk1IDIxLjkwMDQgMTMuMDk5NlYxOS45MDA0QzIxLjkwMDQgMjEuMDA1IDIxLjAwNSAyMS45MDA0IDE5LjkwMDQgMjEuOTAwNEgxNS4yNzczVjExLjA5OTZaIiBmaWxsPSIjMDI4NUZGIiBmaWxsLW9wYWNpdHk9IjAuNCIvPgo8L3N2Zz4K">
@@ -405,6 +405,7 @@ var dataApp = require('@openai/data-app');
 const confirmedQueryId = "delivery_diversity";
 const combinedQueryId$1 = "combined_diversity";
 const groupIds = new Set(["all", "remotion", "threejs", "blender", "cad"]);
+const reviewStackLabels = { threejs: "Three.js", remotion: "视频（Remotion）", blender: "Blender", cad: "CAD" };
 const numbers$1 = new Intl.NumberFormat("zh-CN");
 const otherLabel = "其他";
 const unavailableMediaLabel = "成片参数无法核验";
@@ -419,7 +420,8 @@ const countColumn = { field: "count", label: "项目数", renderCell: count => n
 /** @typedef {{id: string, label: string, rows: CountRow[]}} CameraFamily */
 /** @typedef {{id: string, label: string, observed: number, rows: CountRow[], families?: CameraFamily[], listedOnly?: boolean, note?: string, summary?: string, mode?: "multilabel", otherOmitted?: true}} Dimension */
 /** @typedef {{id: string, label: string, population: number, dimensions: Dimension[]}} Group */
-/** @typedef {{version: 1, population: number, checkedAt: string, throughBatch: string, groups: Group[]}} DiversitySnapshot */
+/** @typedef {{customerBatch: string, checkedAt: string, reviewed: number, supplementLocated: number, needsOriginalTrace: number, verifiedPairs: number, needsByStack: Record<string, number>}} ExecutionTraceReview */
+/** @typedef {{version: 1, population: number, checkedAt: string, throughBatch: string, groups: Group[], executionTraceReview?: ExecutionTraceReview}} DiversitySnapshot */
 
 function isCount$1(value) {
   return Number.isSafeInteger(value) && value >= 0;
@@ -478,6 +480,24 @@ function isCameraFamilies({ families, rows }) {
   return counts.size === 0;
 }
 
+function isExecutionTraceReview(review, population) {
+  const { customerBatch, checkedAt, reviewed, supplementLocated, needsOriginalTrace, verifiedPairs, needsByStack } = review ?? {};
+  if (!isLabel(customerBatch) || !/^\d{4}$/.test(customerBatch) ||
+      !isLabel(checkedAt) || !Number.isFinite(Date.parse(checkedAt)) ||
+      !needsByStack || typeof needsByStack !== "object" || Array.isArray(needsByStack)) {
+    return false;
+  }
+  const batchDate = new Date(`2000-${customerBatch.slice(0, 2)}-${customerBatch.slice(2)}T00:00:00Z`);
+  if (!Number.isFinite(batchDate.getTime()) || batchDate.toISOString().slice(5, 10).replace("-", "") !== customerBatch) {
+    return false;
+  }
+  const stacks = Object.entries(needsByStack);
+  return [reviewed, supplementLocated, needsOriginalTrace, verifiedPairs].every(isCount$1) && reviewed > 0 && reviewed <= population &&
+    supplementLocated + needsOriginalTrace === reviewed &&
+    stacks.every(([stack, count]) => Object.hasOwn(reviewStackLabels, stack) && isCount$1(count)) &&
+    stacks.reduce((sum, [, count]) => sum + count, 0) === needsOriginalTrace;
+}
+
 /** @returns {DiversitySnapshot} */
 function readDiversity(reading) {
   if (reading?.version !== 1 || !isCount$1(reading.population) || !isLabel(reading.throughBatch)
@@ -497,7 +517,42 @@ function readDiversity(reading) {
     groups.set(group.id, group);
   }
   if (groups.get("all")?.population !== reading.population) throw new Error("Invalid diversity total");
+  if (reading.executionTraceReview !== undefined && !isExecutionTraceReview(reading.executionTraceReview, reading.population)) {
+    throw new Error("Invalid execution trace review");
+  }
   return reading;
+}
+
+/** @param {{review: ExecutionTraceReview, formatTime: Intl.DateTimeFormat}} props */
+function ExecutionTraceReviewCard({ review, formatTime }) {
+  const { customerBatch, checkedAt, reviewed, supplementLocated, needsOriginalTrace, verifiedPairs, needsByStack } = review;
+  const batchLabel = `${customerBatch.slice(0, 2)}.${customerBatch.slice(2)}`;
+  const rows = [
+    { label: "可配对的调用与返回", count: verifiedPairs, unit: "对" },
+    { label: "复核项目", count: reviewed, unit: "个" },
+    { label: "本地找到同案轨迹补齐版", count: supplementLocated, unit: "个" },
+    { label: "待补原始执行轨迹", count: needsOriginalTrace, unit: "个" },
+  ];
+  const needsRows = Object.entries(reviewStackLabels)
+    .filter(([stack]) => Object.hasOwn(needsByStack, stack))
+    .map(([stack, label]) => ({ label, count: needsByStack[stack], unit: "个" }));
+  const sourceRows = [...rows, ...needsRows.map(row => ({ ...row, label: `待补原始执行轨迹（${row.label}）` }))];
+  const counts = rows.map(({ label, count, unit }) => jsxRuntime.jsxs('div', { children: [
+    jsxRuntime.jsx('dt', { children: label})
+    , jsxRuntime.jsxs('dd', { children: [numbers$1.format(count), " " , unit]})
+  ]}, label));
+  const body = jsxRuntime.jsxs('div', { className: "delivery-diversity-dimension", 'data-reviewed-rows': true, children: [
+    jsxRuntime.jsxs('p', { className: "delivery-diversity-note", children: ["核对时间 "
+       , jsxRuntime.jsx('time', { dateTime: checkedAt, children: formatTime.format(new Date(checkedAt))}), "（北京时间）"
+    ]})
+    , jsxRuntime.jsx('dl', { className: "delivery-stack-counts", 'aria-label': `${batchLabel} 批次复核统计`, children: counts})
+    , needsRows.length > 0 && jsxRuntime.jsxs('p', { className: "delivery-diversity-note", children: ["待补项目分布 "
+       , needsRows.map(({ label, count, unit }) => `${label} ${numbers$1.format(count)} ${unit}`).join(" · ")
+    ]})
+  ]});
+  return jsxRuntime.jsx(dataApp.DataComponent, { id: "delivery-execution-trace-review", queryId: confirmedQueryId,
+    title: `${batchLabel} 执行轨迹复核`, headingLevel: 3, kind: "custom", variant: "card",
+    displayRows: sourceRows, sourceRows: sourceRows, children: body});
 }
 
 /** @param {{rows: CountRow[], population: number, label: string}} props */
@@ -637,6 +692,8 @@ function DeliveryDiversity({ refreshPeriod, formatTime, localSelection }) {
       , localSelection?.downloading > 0 && jsxRuntime.jsxs('p', { className: "delivery-diversity-note", 'data-reviewed-rows': true, children: [
         localSelection.batchLabel, " 批次有 "  , numbers$1.format(localSelection.downloading), " 个正在下载，计入项目总数。"
       ]})
+      , !localSelection && snapshot.executionTraceReview &&
+        jsxRuntime.jsx(ExecutionTraceReviewCard, { review: snapshot.executionTraceReview, formatTime: formatTime,} )
       , dimensions.length ? jsxRuntime.jsx('div', { className: "delivery-diversity-grid", children: 
         dimensions.map(dimension => jsxRuntime.jsx(DimensionCard, {
           dimension: dimension, population: group.population, queryId: localSelection ? combinedQueryId$1 : confirmedQueryId,}, `${group.id}-${dimension.id}` ))
