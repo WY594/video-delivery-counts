@@ -413,6 +413,7 @@ const missingLabels = new Set([otherLabel, unavailableMediaLabel, "未标注", "
 const languageCatchall = "其他语种或组合";
 const axesWithoutOther = new Set(["topic", "camera", "language"]);
 const hiddenAxes = new Set(["aspect-spec", "audio"]);
+const videoParameterLabels = new Map([["fps", "帧率"], ["resolution", "分辨率"]]);
 const initiallyVisible = 10;
 const countColumn = { field: "count", label: "项目数", renderCell: count => numbers$1.format(count) };
 
@@ -573,11 +574,17 @@ function DimensionCard({ dimension, population, queryId }) {
   const { id, label, families, summary, note } = dimension;
   const isTopic = id === "topic";
   const isLanguage = id === "language" || id === "language-detail";
-  const categoryLabel = isTopic ? "题材" : isLanguage ? "语种与组合" : null;
+  const parameterLabel = videoParameterLabels.get(id);
+  const categoryLabel = isTopic ? "题材" : isLanguage ? "语种与组合" : parameterLabel;
   const tableLabel = categoryLabel ? `全部${categoryLabel}` : null;
   const rows = axesWithoutOther.has(id) || isLanguage
     ? dimension.rows.filter(row => !missingLabels.has(row.label) && (!isLanguage || row.label !== languageCatchall))
-    : dimension.rows.map(row => missingLabels.has(row.label) && row.label !== unavailableMediaLabel ? { ...row, label: otherLabel } : row);
+    : dimension.rows
+      .filter(row => !parameterLabel || (row.count > 0 && row.label !== `其他${parameterLabel}`))
+      .map(row => {
+        if (!missingLabels.has(row.label) || row.label === unavailableMediaLabel) return row;
+        return { ...row, label: parameterLabel ? unavailableMediaLabel : otherLabel };
+      });
   const [expanded, setExpanded] = react.useState(false);
   const visibleRows = rows.slice(0, initiallyVisible);
   let remainingRows = rows.slice(initiallyVisible);
